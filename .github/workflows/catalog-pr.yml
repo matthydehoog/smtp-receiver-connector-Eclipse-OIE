@@ -9,12 +9,10 @@ name: Catalog PR
 # Needs the secret CATALOG_TOKEN: a classic PAT with the public_repo scope (a fine-grained
 # PAT cannot open a pull request on someone else's repository). Without it the job is skipped.
 #
-# Releases created by a workflow with GITHUB_TOKEN do not fire `release`; build.yml then calls
-# this workflow itself (workflow_call) after creating the release.
+# Runs from build.yml (workflow_call) once that has attached the zip to a published release: on
+# the release event itself the zip is not there yet. workflow_dispatch files an existing release.
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
