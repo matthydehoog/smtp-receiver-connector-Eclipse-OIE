@@ -69,6 +69,7 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
         properties.setHostname(hostnameField.getText().trim());
         properties.setRequireAuthentication(requireAuthCheckBox.isSelected());
         properties.setUsers(usersArea.getText());
+        properties.setAcceptedRecipients(acceptedRecipientsArea.getText());
 
         properties.setTlsMode(TLS_VALUES[Math.max(0, tlsComboBox.getSelectedIndex())]);
         properties.setKeystorePath(keystorePathField.getText().trim());
@@ -95,6 +96,7 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
         hostnameField.setText(props.getHostname());
         requireAuthCheckBox.setSelected(props.isRequireAuthentication());
         usersArea.setText(props.getUsers());
+        acceptedRecipientsArea.setText(props.getAcceptedRecipients());
 
         tlsComboBox.setSelectedIndex(indexOf(TLS_VALUES, props.getTlsMode()));
         keystorePathField.setText(props.getKeystorePath());
@@ -149,6 +151,15 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
             }
         }
 
+        try {
+            props.parseAcceptedRecipients();
+        } catch (IllegalArgumentException e) {
+            valid = false;
+            if (highlight) {
+                acceptedRecipientsArea.setBackground(UIConstants.INVALID_COLOR);
+            }
+        }
+
         if (!SmtpReceiverProperties.TLS_NONE.equals(props.getTlsMode()) && props.getKeystorePath().trim().isEmpty()) {
             valid = false;
             if (highlight) {
@@ -169,6 +180,7 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
     @Override
     public void resetInvalidProperties() {
         usersArea.setBackground(null);
+        acceptedRecipientsArea.setBackground(null);
         keystorePathField.setBackground(null);
         maxSizeField.setBackground(null);
         maxConnectionsField.setBackground(null);
@@ -249,6 +261,11 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
         usersArea.setToolTipText("One username:password per line. Lines starting with # are ignored. The password may contain colons.");
         usersScroll = new JScrollPane(usersArea);
 
+        acceptedRecipientsLabel = new JLabel("Accepted recipients:");
+        acceptedRecipientsArea = new MirthTextArea();
+        acceptedRecipientsArea.setToolTipText("<html>Addresses (intake@example.org) and domains (@example.org), one per line. Lines starting with # are ignored.<br>Mail for any other recipient is refused with 550. Empty: every recipient is accepted.</html>");
+        acceptedRecipientsScroll = new JScrollPane(acceptedRecipientsArea);
+
         tlsLabel = new JLabel("TLS:");
         tlsComboBox = new MirthComboBox<String>();
         tlsComboBox.setModel(new DefaultComboBoxModel<String>(TLS_LABELS));
@@ -312,6 +329,8 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
         add(requireAuthCheckBox, "wrap");
         add(usersLabel, "right, top");
         add(usersScroll, "w 300!, h 70!, wrap");
+        add(acceptedRecipientsLabel, "right, top");
+        add(acceptedRecipientsScroll, "w 300!, h 70!, wrap");
         add(tlsLabel, "right");
         add(tlsComboBox, "w 170!, wrap");
         add(keystorePathLabel, "right");
@@ -345,6 +364,9 @@ public class SmtpReceiverPanel extends ConnectorSettingsPanel {
     private JLabel usersLabel;
     private MirthTextArea usersArea;
     private JScrollPane usersScroll;
+    private JLabel acceptedRecipientsLabel;
+    private MirthTextArea acceptedRecipientsArea;
+    private JScrollPane acceptedRecipientsScroll;
     private JLabel tlsLabel;
     private MirthComboBox<String> tlsComboBox;
     private JLabel keystorePathLabel;

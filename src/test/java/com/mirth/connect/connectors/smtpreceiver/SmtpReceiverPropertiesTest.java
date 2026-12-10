@@ -73,6 +73,25 @@ public class SmtpReceiverPropertiesTest {
     }
 
     @Test
+    public void acceptedRecipientsAreAddressesAndDomainsOnePerLine() {
+        SmtpReceiverProperties p = new SmtpReceiverProperties();
+        assertTrue(p.parseAcceptedRecipients().isEmpty());
+
+        p.setAcceptedRecipients("Intake@Example.org\r\n\r\n# a comment\n  @Other.ORG  \n");
+        assertEquals(java.util.Arrays.asList("intake@example.org", "@other.org"), p.parseAcceptedRecipients());
+
+        for (String bad : new String[] { "example.org", "name@", "@", "a b@example.org", "<a@example.org>", "a@b@example.org" }) {
+            p.setAcceptedRecipients("ok@example.org\n" + bad);
+            try {
+                p.parseAcceptedRecipients();
+                fail("accepted: " + bad);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().startsWith("Accepted recipients, line 2"));
+            }
+        }
+    }
+
+    @Test
     public void valuesThatAreMissingFromASavedChannelFallBackToDefaults() throws Exception {
         // XStream does not run constructors: every field is null/false/0 until it is read.
         SmtpReceiverProperties p = allocateWithoutConstructor();
@@ -80,6 +99,8 @@ public class SmtpReceiverPropertiesTest {
         assertEquals("", p.getHostname());
         assertEquals("", p.getUsers());
         assertTrue(p.parseUsers().isEmpty());
+        assertEquals("", p.getAcceptedRecipients());
+        assertTrue(p.parseAcceptedRecipients().isEmpty());
         assertEquals("NONE", p.getTlsMode());
         assertEquals("PKCS12", p.getKeystoreType());
         assertEquals("25", p.getMaxMessageSize());

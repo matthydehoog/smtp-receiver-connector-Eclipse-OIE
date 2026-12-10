@@ -10,6 +10,7 @@ It is the counterpart of the built-in *SMTP Sender*, and a replacement for the d
 
 - "SMTP Receiver" in the Source connector type list of the **Swing client** and the **web administrator**, with the usual *Local Address / Local Port* settings and the *Ports in Use* check.
 - **Authentication** with `AUTH PLAIN` and `AUTH LOGIN`, with a list of users. A login is required by default.
+- An optional **allow-list of recipient addresses and domains**, so mail sent to the receiver by mistake is refused instead of landing in the channel.
 - **STARTTLS** and **implicit TLS** (SMTPS), with a keystore of your choice. When TLS is on, a login is only accepted over the encrypted connection.
 - **Several clients at once**, several mails per connection, pipelining, `8BITMIME`, `SIZE`, enhanced status codes.
 - The **answer to the sender follows the channel**: `250` only after the channel has accepted the mail, `451` (try again later) when it could not be processed, so the sender keeps the mail.
@@ -53,6 +54,7 @@ Since 2.0.3 the plugin's jars are signed with the X Connections code-signing cer
 | Hostname | Name in the greeting. Empty: the name of this machine | *(empty)* |
 | Require login | Only accept mail from clients that log in. **Switch this off only on a network you trust** | on |
 | Users | One `username:password` per line. `#` starts a comment. Spaces around both are ignored; the password may contain colons | *(empty)* |
+| Accepted recipients | Addresses (`intake@example.org`) and domains (`@example.org`), one per line. `#` starts a comment; case is ignored; a domain does not cover its subdomains. `RCPT TO` for any other address gets `550 5.1.1`, while the other recipients of the same mail are accepted; a mail with no accepted recipient is refused and never reaches the channel. Empty: every recipient is accepted | *(empty)* |
 | TLS | `None`, `STARTTLS` (the client upgrades the connection, usually port 587 or 25) or `Implicit TLS` (encrypted from the first byte, usually port 465) | None |
 | Keystore file / password / key password / type | The server certificate and its private key. Key password empty: same as the keystore password. Types `PKCS12`, `JKS`, `JCEKS` | PKCS12 |
 | Max message size (MB) | Larger mails are refused with `552`. 0 = no limit | 25 |
@@ -63,7 +65,7 @@ Since 2.0.3 the plugin's jars are signed with the X Connections code-signing cer
 | Attachment content | JSON and XML only: put the attachments themselves (Base64) in the message, or only their name, type and size | Yes |
 | Character set | Plain text: how the bytes of the mail become text. JSON and XML: used for parts that do not name their own character set | UTF-8 |
 
-With login required, at least one user must be defined, and with TLS a keystore file: otherwise the channel does not deploy and says why.
+With login required, at least one user must be defined, and with TLS a keystore file; every line of *Accepted recipients* must be an address or `@domain`: otherwise the channel does not deploy and says why.
 
 Beyond these settings the channel's usual *Source Settings* apply (queue, response, processing threads).
 
@@ -229,6 +231,8 @@ The envelope is what SMTP delivers to; it can differ from the `From:` and `To:` 
 | `530` / `535` / `538` | Login required / wrong credentials / login only over TLS. Three wrong logins close the connection |
 | `552` | Larger than the maximum size |
 | `452` | Too many recipients |
+| `550 5.1.1` | `RCPT TO` for an address that is not on the *Accepted recipients* list. The other recipients still get the mail |
+| `554 5.5.1` | `DATA` when every recipient was refused: the mail does not reach the channel |
 | `421` | Too many connections, silence for too long, or the channel is stopping |
 | `503`, `501`, `500` | Commands in the wrong order, wrong syntax, unknown command |
 
@@ -264,7 +268,7 @@ logger.smtpreceiver.level = INFO
 ## Security notes
 
 - Passwords (users, keystore) are stored in the channel, like the password of any other connector. Anyone who can export the channel can read them.
-- This is a **receiver**, not a relay: it hands mail to the channel and never forwards it. It accepts any recipient address, because it is the channel's job to decide what to do with a mail.
+- This is a **receiver**, not a relay: it hands mail to the channel and never forwards it. By default it accepts any recipient address; fill in *Accepted recipients* to refuse mail that was not meant for it.
 - Do not put it directly on the internet. Bind it to an internal address (*Specific interface*), firewall it, and keep the login and TLS on.
 - Without TLS, a login travels in clear text. With TLS on, the connector refuses a login over an unencrypted connection.
 - The server refuses `AUTH` during a mail transaction, ignores commands sent behind `STARTTLS` in the same packet (CVE-2011-0411) and does not reveal whether a user exists.
@@ -273,7 +277,7 @@ logger.smtpreceiver.level = INFO
 ## Not included
 
 - No `SMTPUTF8`, no `DSN`, no `CHUNKING`/`BDAT`, no `AUTH CRAM-MD5`/`XOAUTH2`.
-- No rejection of individual recipients or senders (`550`); use a filter in the channel.
+- No rejection of senders; use a filter in the channel. Recipients can be limited with *Accepted recipients*.
 - No allow-list of client addresses; use the *Local Address* setting and a firewall.
 - No greylisting, rate limiting or spam filtering. Only the maximum number of connections.
 - The mail is held in memory while it is received (up to the maximum size).

@@ -82,6 +82,12 @@ public class SmtpReceiver extends SourceConnector {
             throw new ConnectorTaskException("Authentication is required, but no users are defined (Users: one username:password per line).");
         }
 
+        try {
+            config.acceptedRecipients = connectorProperties.parseAcceptedRecipients();
+        } catch (IllegalArgumentException e) {
+            throw new ConnectorTaskException(e.getMessage());
+        }
+
         config.tlsMode = SmtpConfig.TlsMode.valueOf(connectorProperties.getTlsMode());
         if (config.tlsMode != SmtpConfig.TlsMode.NONE) {
             config.sslContext = createSslContext();
