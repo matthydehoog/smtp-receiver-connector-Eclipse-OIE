@@ -9,7 +9,10 @@ package com.mirth.connect.connectors.smtpreceiver.server;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -41,6 +44,14 @@ import jakarta.mail.internet.MimeUtility;
  */
 public final class EmailParser {
     private static final Session SESSION = Session.getInstance(new Properties());
+    /** Reads raw UTF-8 in headers as UTF-8 (RFC 6532), for mail sent with SMTPUTF8. */
+    private static final Session UTF8_SESSION = Session.getInstance(utf8Properties());
+
+    private static Properties utf8Properties() {
+        Properties p = new Properties();
+        p.put("mail.mime.allowutf8", "true");
+        return p;
+    }
 
     private EmailParser() {}
 
@@ -61,7 +72,8 @@ public final class EmailParser {
     }
 
     private static ParsedEmail parseStrict(byte[] data, Charset fallbackCharset, boolean withContent) throws MessagingException, IOException {
-        MimeMessage message = new MimeMessage(SESSION, new ByteArrayInputStream(data));
+        // Headers in raw UTF-8 (RFC 6532) are read as UTF-8; headers with other 8-bit bytes stay ISO-8859-1, as before.
+        MimeMessage message = new MimeMessage(headersAreUtf8(data) ? UTF8_SESSION : SESSION, new ByteArrayInputStream(data));
         ParsedEmail mail = new ParsedEmail();
 
         mail.messageId = message.getMessageID();
@@ -89,6 +101,33 @@ public final class EmailParser {
         // A mail with only HTML still gets a readable text.
         mail.text = plain.trim().isEmpty() && !mail.html.trim().isEmpty() ? HtmlText.toText(mail.html) : plain;
         return mail;
+    }
+
+    /** Whether the header block (up to the first empty line) is valid UTF-8 and not plain ASCII. */
+    static boolean headersAreUtf8(byte[] data) {
+        int end = data.length;
+        boolean eightBit = false;
+        for (int i = 0; i < data.length; i++) {
+            if (data[i] == '\n' && (i + 1 < data.length && data[i + 1] == '\n' || i + 2 < data.length && data[i + 1] == '\r' && data[i + 2] == '\n')) {
+                end = i;
+                break;
+            }
+            if (data[i] < 0) {
+                eightBit = true;
+            }
+        }
+        if (!eightBit) {
+            return false;
+        }
+        try {
+            StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(data, 0, end));
+            return true;
+        } catch (CharacterCodingException e) {
+            return false;
+        }
     }
 
     private static void walk(Part part, StringBuilder text, StringBuilder html, List<ParsedEmail.Attachment> attachments, Charset fallbackCharset, boolean withContent) throws MessagingException, IOException {

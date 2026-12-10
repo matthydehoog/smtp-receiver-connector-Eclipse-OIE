@@ -1274,4 +1274,106 @@ public class SmtpServerTest {
         assertEquals("Résumé", doc.getElementsByTagName("subject").item(0).getTextContent());
         assertEquals("data.bin", ((org.w3c.dom.Element) doc.getElementsByTagName("attachment").item(0)).getAttribute("filename"));
     }
+
+    // ---- SMTPUTF8 (RFC 6531)
+
+    @Test
+    public void ehloAnnouncesSmtpUtf8() throws Exception {
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            String ehlo = raw.cmd("EHLO client");
+            assertTrue(ehlo, ehlo.contains("250-SMTPUTF8") || ehlo.contains("250 SMTPUTF8"));
+        }
+    }
+
+    @Test
+    public void aUtf8AddressArrivesIntact() throws Exception {
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            expect("250", raw.cmd("EHLO client"));
+            raw.out.write("MAIL FROM:<j\u00fcrgen@example.de> SMTPUTF8 BODY=8BITMIME\r\n".getBytes(StandardCharsets.UTF_8));
+            expect("250", raw.reply());
+            raw.out.write("RCPT TO:<\u4f60\u597d@\u4f8b\u3048.jp>\r\n".getBytes(StandardCharsets.UTF_8));
+            expect("250", raw.reply());
+            expect("354", raw.cmd("DATA"));
+            raw.out.write(("From: J\u00fcrgen <j\u00fcrgen@example.de>\r\nTo: \u4f60\u597d@\u4f8b\u3048.jp\r\nSubject: Gr\u00fc\u00dfe\r\n\r\nHallo\r\n.\r\n").getBytes(StandardCharsets.UTF_8));
+            raw.out.flush();
+            expect("250", raw.reply());
+        }
+
+        SmtpMessage m = received.get(0);
+        assertEquals("j\u00fcrgen@example.de", m.mailFrom);
+        assertEquals(java.util.Arrays.asList("\u4f60\u597d@\u4f8b\u3048.jp"), m.recipients);
+        assertTrue(m.smtpUtf8);
+
+        com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(SmtpMessageFormatter.format(m, "JSON", StandardCharsets.UTF_8, true)).getAsJsonObject();
+        assertEquals("j\u00fcrgen@example.de", o.getAsJsonObject("envelope").get("mailFrom").getAsString());
+        assertEquals("\u4f60\u597d@\u4f8b\u3048.jp", o.getAsJsonObject("envelope").getAsJsonArray("rcptTo").get(0).getAsString());
+        com.google.gson.JsonObject from = o.getAsJsonArray("from").get(0).getAsJsonObject();
+        assertEquals("j\u00fcrgen@example.de", from.get("address").getAsString());
+        assertEquals("J\u00fcrgen", from.get("name").getAsString());
+        assertEquals("Gr\u00fc\u00dfe", o.get("subject").getAsString());
+    }
+
+    @Test
+    public void smtpUtf8IsOnlySetForTheTransactionThatAskedForIt() throws Exception {
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            expect("250", raw.cmd("EHLO client"));
+            expect("250", raw.cmd("MAIL FROM:<a@b.nl> SMTPUTF8"));
+            expect("250", raw.cmd("RSET"));
+            expect("250", raw.cmd("MAIL FROM:<a@b.nl>"));
+            expect("250", raw.cmd("RCPT TO:<c@d.nl>"));
+            expect("354", raw.cmd("DATA"));
+            expect("250", raw.cmd("Subject: x\r\n\r\nbody\r\n."));
+        }
+        assertFalse(received.get(0).smtpUtf8);
+    }
+
+    @Test
+    public void smtpUtf8WithAValueIsRefused() throws Exception {
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            expect("250", raw.cmd("EHLO client"));
+            expect("501", raw.cmd("MAIL FROM:<a@b.nl> SMTPUTF8=yes"));
+        }
+    }
+
+    @Test
+    public void aLatin1CommandLineIsStillReadByteForByte() throws Exception {
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            expect("250", raw.cmd("EHLO client"));
+            expect("250", raw.cmd("MAIL FROM:<j\u00fcrgen@example.de>"));
+            expect("250", raw.cmd("RCPT TO:<c@d.nl>"));
+            expect("354", raw.cmd("DATA"));
+            expect("250", raw.cmd("Subject: x\r\n\r\nbody\r\n."));
+        }
+        assertEquals("j\u00fcrgen@example.de", received.get(0).mailFrom);
+    }
+
+    @Test
+    public void aRealClientSendsToAUtf8Address() throws Exception {
+        int port = start();
+        Properties utf8 = new Properties();
+        utf8.put("mail.mime.allowutf8", "true");
+        Session s = session(port, utf8);
+        MimeMessage m = new MimeMessage(s);
+        m.setFrom(new InternetAddress("j\u00fcrgen@example.de"));
+        m.addRecipient(Message.RecipientType.TO, new InternetAddress("intake@example.org"));
+        m.setSubject("Gr\u00fc\u00dfe", "UTF-8");
+        m.setText("Hallo", "UTF-8");
+        send(port, m);
+
+        assertEquals(1, received.size());
+        assertEquals("j\u00fcrgen@example.de", received.get(0).mailFrom);
+        assertTrue(received.get(0).smtpUtf8);
+        com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(SmtpMessageFormatter.format(received.get(0), "JSON", StandardCharsets.UTF_8, false)).getAsJsonObject();
+        assertEquals("j\u00fcrgen@example.de", o.getAsJsonArray("from").get(0).getAsJsonObject().get("address").getAsString());
+    }
 }

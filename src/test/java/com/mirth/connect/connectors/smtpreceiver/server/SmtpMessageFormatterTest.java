@@ -326,4 +326,22 @@ public class SmtpMessageFormatterTest {
         assertEquals("é\r\n", SmtpMessageFormatter.rfc822(m, StandardCharsets.ISO_8859_1));
         assertEquals("�\r\n", SmtpMessageFormatter.rfc822(m, StandardCharsets.UTF_8));
     }
+
+    @Test
+    public void rawUtf8HeadersAreReadAsUtf8() {
+        String data = "From: J\u00fcrgen <j\u00fcrgen@example.de>\r\nSubject: Gr\u00fc\u00dfe\r\n\r\nHallo\r\n";
+        JsonObject o = json(data, null, true);
+        assertEquals("Gr\u00fc\u00dfe", o.get("subject").getAsString());
+        assertEquals("j\u00fcrgen@example.de", o.getAsJsonArray("from").get(0).getAsJsonObject().get("address").getAsString());
+        assertEquals("J\u00fcrgen", o.getAsJsonArray("from").get(0).getAsJsonObject().get("name").getAsString());
+    }
+
+    @Test
+    public void rawLatin1HeadersAreStillReadAsBefore() {
+        byte[] data = "From: J\u00fcrgen <jurgen@example.de>\r\nSubject: Gr\u00fc\u00dfe\r\n\r\nHallo\r\n".getBytes(StandardCharsets.ISO_8859_1);
+        SmtpMessage m = new SmtpMessage("10.0.0.5", 4711, "10.0.0.1", 2525, "client.example", "a@b.nl", Arrays.asList("c@d.nl"), null, false, data);
+        JsonObject o = JsonParser.parseString(SmtpMessageFormatter.json(m, StandardCharsets.UTF_8, true)).getAsJsonObject();
+        assertEquals("Gr\u00fc\u00dfe", o.get("subject").getAsString());
+        assertEquals("J\u00fcrgen", o.getAsJsonArray("from").get(0).getAsJsonObject().get("name").getAsString());
+    }
 }

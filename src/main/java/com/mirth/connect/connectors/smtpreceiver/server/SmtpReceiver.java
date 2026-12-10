@@ -209,6 +209,7 @@ public class SmtpReceiver extends SourceConnector {
         map.put("rcptTo", String.join(",", m.recipients));
         map.put("authUser", m.authenticatedUser == null ? "" : m.authenticatedUser);
         map.put("tls", m.tls);
+        map.put("smtpUtf8", m.smtpUtf8);
         return map;
     }
 

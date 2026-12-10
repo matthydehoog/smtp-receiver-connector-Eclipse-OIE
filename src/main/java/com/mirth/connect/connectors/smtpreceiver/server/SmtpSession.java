@@ -14,6 +14,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -25,7 +28,10 @@ import java.util.regex.Pattern;
 
 import javax.net.ssl.SSLSocket;
 
-/** One client connection: the SMTP dialogue (RFC 5321) with AUTH PLAIN/LOGIN (RFC 4954) and STARTTLS (RFC 3207). */
+/**
+ * One client connection: the SMTP dialogue (RFC 5321) with AUTH PLAIN/LOGIN (RFC 4954), STARTTLS (RFC 3207) and
+ * SMTPUTF8 (RFC 6531).
+ */
 class SmtpSession implements Runnable {
     private static final int MAX_COMMAND_LINE = 4096;
     private static final int MAX_ERRORS = 20;
@@ -56,6 +62,8 @@ class SmtpSession implements Runnable {
     private int errors;
 
     private String mailFrom;
+    /** The client gave the SMTPUTF8 parameter on MAIL FROM. */
+    private boolean smtpUtf8;
     private final List<String> recipients = new ArrayList<String>();
     /** A recipient of the current transaction was refused because it is not on the accepted list. */
     private boolean recipientRefused;
@@ -112,7 +120,7 @@ class SmtpSession implements Runnable {
                     errors++;
                     reply(500, "5.5.2", "Line too long");
                 } else {
-                    quit = command(new String(raw, StandardCharsets.ISO_8859_1));
+                    quit = command(decodeCommand(raw));
                 }
                 if (!quit && errors > MAX_ERRORS) {
                     reply(421, "4.7.0", "Too many errors, closing the connection");
@@ -208,6 +216,7 @@ class SmtpSession implements Runnable {
         lines.add("PIPELINING");
         lines.add("8BITMIME");
         lines.add("ENHANCEDSTATUSCODES");
+        lines.add("SMTPUTF8");
         if (config.maxMessageBytes > 0) {
             lines.add("SIZE " + config.maxMessageBytes);
         }
@@ -387,8 +396,16 @@ class SmtpSession implements Runnable {
             }
         }
 
+        boolean utf8 = false;
         for (String parameter : m.group(2).trim().split("\\s+")) {
-            if (parameter.toUpperCase(Locale.ROOT).startsWith("SIZE=")) {
+            String upper = parameter.toUpperCase(Locale.ROOT);
+            if (upper.equals("SMTPUTF8")) {
+                utf8 = true;
+            } else if (upper.startsWith("SMTPUTF8=")) {
+                errors++;
+                reply(501, "5.5.4", "SMTPUTF8 takes no value");
+                return;
+            } else if (parameter.toUpperCase(Locale.ROOT).startsWith("SIZE=")) {
                 try {
                     long size = Long.parseLong(parameter.substring(5));
                     if (config.maxMessageBytes > 0 && size > config.maxMessageBytes) {
@@ -405,6 +422,7 @@ class SmtpSession implements Runnable {
         }
 
         mailFrom = m.group(1).trim();
+        smtpUtf8 = utf8;
         recipients.clear();
         recipientRefused = false;
         reply(250, "2.1.0", "Sender ok");
@@ -519,7 +537,7 @@ class SmtpSession implements Runnable {
             return;
         }
 
-        SmtpMessage message = new SmtpMessage(socket.getInetAddress().getHostAddress(), socket.getPort(), socket.getLocalAddress().getHostAddress(), socket.getLocalPort(), helo, mailFrom, recipients, authUser, tls, buffer.toByteArray());
+        SmtpMessage message = new SmtpMessage(socket.getInetAddress().getHostAddress(), socket.getPort(), socket.getLocalAddress().getHostAddress(), socket.getLocalPort(), helo, mailFrom, recipients, authUser, tls, smtpUtf8, buffer.toByteArray());
         resetTransaction();
 
         SmtpReply result;
@@ -534,6 +552,7 @@ class SmtpSession implements Runnable {
 
     private void resetTransaction() {
         mailFrom = null;
+        smtpUtf8 = false;
         recipients.clear();
         recipientRefused = false;
     }
@@ -573,6 +592,22 @@ class SmtpSession implements Runnable {
             }
         }
         return any ? line.toByteArray() : null;
+    }
+
+    /**
+     * A command line as text. UTF-8 is read as UTF-8, so an address such as j\u00fcrgen@example.de arrives intact
+     * (RFC 6531); a line that is not valid UTF-8 is read byte for byte as ISO-8859-1, as before.
+     */
+    static String decodeCommand(byte[] raw) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(raw))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return new String(raw, StandardCharsets.ISO_8859_1);
+        }
     }
 
     private void reply(int code, String enhanced, String text) throws IOException {
