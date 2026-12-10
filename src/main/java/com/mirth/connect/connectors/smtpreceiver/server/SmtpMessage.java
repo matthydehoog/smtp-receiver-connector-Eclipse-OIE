@@ -25,10 +25,16 @@ public final class SmtpMessage {
     /** The authenticated user, or null. */
     public final String authenticatedUser;
     public final boolean tls;
+    /** The client asked for SMTPUTF8 (RFC 6531): addresses and headers may hold UTF-8. */
+    public final boolean smtpUtf8;
     /** Header and body, dot-unstuffed, with CRLF line endings. */
     public final byte[] data;
 
     public SmtpMessage(String clientAddress, int clientPort, String localAddress, int localPort, String helo, String mailFrom, List<String> recipients, String authenticatedUser, boolean tls, byte[] data) {
+        this(clientAddress, clientPort, localAddress, localPort, helo, mailFrom, recipients, authenticatedUser, tls, false, data);
+    }
+
+    public SmtpMessage(String clientAddress, int clientPort, String localAddress, int localPort, String helo, String mailFrom, List<String> recipients, String authenticatedUser, boolean tls, boolean smtpUtf8, byte[] data) {
         this.clientAddress = clientAddress;
         this.clientPort = clientPort;
         this.localAddress = localAddress;
@@ -38,6 +44,7 @@ public final class SmtpMessage {
         this.recipients = Collections.unmodifiableList(new ArrayList<String>(recipients));
         this.authenticatedUser = authenticatedUser;
         this.tls = tls;
+        this.smtpUtf8 = smtpUtf8;
         this.data = data;
     }
 

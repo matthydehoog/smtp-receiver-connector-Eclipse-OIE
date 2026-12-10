@@ -12,7 +12,7 @@ It is the counterpart of the built-in *SMTP Sender*, and a replacement for the d
 - **Authentication** with `AUTH PLAIN` and `AUTH LOGIN`, with a list of users. A login is required by default.
 - An optional **allow-list of recipient addresses and domains**, so mail sent to the receiver by mistake is refused instead of landing in the channel.
 - **STARTTLS** and **implicit TLS** (SMTPS), with a keystore of your choice. When TLS is on, a login is only accepted over the encrypted connection.
-- **Several clients at once**, several mails per connection, pipelining, `8BITMIME`, `SIZE`, enhanced status codes.
+- **Several clients at once**, several mails per connection, pipelining, `8BITMIME`, `SIZE`, `SMTPUTF8` (addresses such as `jürgen@example.de`), enhanced status codes.
 - The **answer to the sender follows the channel**: `250` only after the channel has accepted the mail, `451` (try again later) when it could not be processed, so the sender keeps the mail.
 - Limits: message size, connections, recipients per mail, idle timeout.
 - As plain text the mail arrives **unchanged**: headers, the empty line, the body, 8-bit data and lines that start with a dot are all intact. The envelope (who sent it, to whom, from where, logged in as whom) is in the source map. Or choose **JSON** or **XML** and get the mail taken apart: subject, from, to, text, HTML and attachments.
@@ -219,6 +219,7 @@ Available in every format, for example `sourceMap.get('mailFrom')`:
 | `rcptTo` | envelope recipients, separated by commas |
 | `authUser` | the user who logged in, or empty |
 | `tls` | `true` when the connection is encrypted |
+| `smtpUtf8` | `true` when the client sent the mail with `SMTPUTF8` (its addresses and headers may hold non-ASCII characters) |
 
 The envelope is what SMTP delivers to; it can differ from the `From:` and `To:` headers, and that is exactly what a mailing list, a BCC or a forward does.
 
@@ -276,7 +277,7 @@ logger.smtpreceiver.level = INFO
 
 ## Not included
 
-- No `SMTPUTF8`, no `DSN`, no `CHUNKING`/`BDAT`, no `AUTH CRAM-MD5`/`XOAUTH2`.
+- No `DSN`, no `CHUNKING`/`BDAT`, no `AUTH CRAM-MD5`/`XOAUTH2`.
 - No rejection of senders; use a filter in the channel. Recipients can be limited with *Accepted recipients*.
 - No allow-list of client addresses; use the *Local Address* setting and a firewall.
 - No greylisting, rate limiting or spam filtering. Only the maximum number of connections.

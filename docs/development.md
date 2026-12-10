@@ -154,13 +154,13 @@ That split is what makes the protocol testable on its own, with real clients and
 
 ## A session, step by step
 
-`SmtpSession` implements the dialogue of RFC 5321, with AUTH PLAIN and LOGIN (RFC 4954) and STARTTLS (RFC 3207):
+`SmtpSession` implements the dialogue of RFC 5321, with AUTH PLAIN and LOGIN (RFC 4954), STARTTLS (RFC 3207) and SMTPUTF8 (RFC 6531):
 
 1. Greeting `220 <hostname> ESMTP ready`.
-2. `EHLO` lists the capabilities: `PIPELINING`, `8BITMIME`, `ENHANCEDSTATUSCODES`, `SIZE <bytes>` (when there is a maximum), `STARTTLS` (when configured and not yet active) and `AUTH PLAIN LOGIN` (when users exist and, with TLS on, only once the connection is encrypted).
+2. `EHLO` lists the capabilities: `PIPELINING`, `8BITMIME`, `ENHANCEDSTATUSCODES`, `SMTPUTF8`, `SIZE <bytes>` (when there is a maximum), `STARTTLS` (when configured and not yet active) and `AUTH PLAIN LOGIN` (when users exist and, with TLS on, only once the connection is encrypted).
 3. `STARTTLS` upgrades the socket. Anything the client sent behind it in the same packet is refused, because it would otherwise be read as if it came over TLS (CVE-2011-0411).
 4. `AUTH`: PLAIN (inline or in a second step) or LOGIN (user and password asked for). Not allowed during a mail transaction. Three wrong logins close the connection. A wrong password and an unknown user get the same answer, so user names cannot be guessed.
-5. `MAIL FROM`: with login required, only after a login. The `SIZE` parameter is checked against the maximum right away. Addresses with and without angle brackets are accepted; case is kept; `<>` (a bounce) is an empty sender.
+5. `MAIL FROM`: with login required, only after a login. The `SIZE` parameter is checked against the maximum right away. Addresses with and without angle brackets are accepted; case is kept; `<>` (a bounce) is an empty sender. The `SMTPUTF8` parameter (no value allowed) marks the transaction as UTF-8 (`SmtpMessage.smtpUtf8`). Command lines are read as UTF-8 when they are valid UTF-8 and byte for byte as ISO-8859-1 otherwise, so non-ASCII addresses arrive intact with or without the parameter.
 6. `RCPT TO`: any address (this is a receiver, not a relay), up to *Max recipients*. When *Accepted recipients* is filled in, an address that matches no entry (`SmtpConfig.acceptsRecipient`: whole address or `@domain`, case ignored, no subdomains) gets `550 5.1.1`; the other recipients of the mail are kept. When every recipient was refused, `DATA` gets `554 5.5.1` and nothing reaches the channel.
 7. `DATA`: `354`, then lines until `.` on its own line. Dot-unstuffing restores lines that started with a dot; lone LF line endings are accepted and stored as CRLF; 8-bit data is kept as bytes. Beyond the maximum size the rest is read and thrown away, and the client gets `552`; the connection stays usable.
 8. The complete message goes to the `Handler`; its `SmtpReply` is what the client gets. Line breaks are removed from reply texts, so a channel cannot break the protocol.
@@ -168,14 +168,14 @@ That split is what makes the protocol testable on its own, with real clients and
 
 Limits that protect the server: command lines up to 4096 bytes, at most 20 errors per session, and the *Timeout* for a silent client. `VRFY` answers `252` without revealing anything.
 
-`SmtpMessage` carries the envelope (client and local address and port, HELO name, sender, recipients, user, TLS) and the data, dot-unstuffed with CRLF line endings.
+`SmtpMessage` carries the envelope (client and local address and port, HELO name, sender, recipients, user, TLS, SMTPUTF8) and the data, dot-unstuffed with CRLF line endings.
 
 ## From the channel's result to the SMTP reply
 
 `SmtpReceiver.receive` is the `Handler`:
 
 1. Dashboard status *Message received from …, processing…*.
-2. `SmtpMessageFormatter.format` builds the text in the chosen format; the envelope goes into the source map (`remoteAddress`, `remotePort`, `localAddress`, `localPort`, `helo`, `mailFrom`, `rcptTo`, `authUser`, `tls`).
+2. `SmtpMessageFormatter.format` builds the text in the chosen format; the envelope goes into the source map (`remoteAddress`, `remotePort`, `localAddress`, `localPort`, `helo`, `mailFrom`, `rcptTo`, `authUser`, `tls`, `smtpUtf8`). `EmailParser` reads headers in raw UTF-8 (RFC 6532) as UTF-8 when the header block is valid UTF-8; other 8-bit header bytes are read as ISO-8859-1, as before.
 3. `dispatchRawMessage`, then:
 
 | Result | Reply |
