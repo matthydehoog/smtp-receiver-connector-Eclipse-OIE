@@ -27,6 +27,8 @@
       (or in ~/.m2/settings.xml). The signing profile below switches it on.
     -->
     <sign.skip>true</sign.skip>
+    <!-- The password comes from the environment (SIGN_STOREPASS), so it stays off the command line; -Dsign.storepass also works. -->
+    <sign.storepass>${env.SIGN_STOREPASS}</sign.storepass>
     <sign.alias>x-connections</sign.alias>
     <sign.storetype>PKCS12</sign.storetype>
     <sign.tsa>http://timestamp.digicert.com</sign.tsa>

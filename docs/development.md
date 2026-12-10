@@ -35,7 +35,7 @@ This guide is for people who build, change or release the SMTP Receiver. For usi
 | `examples/Send-TestMail.ps1` | Sends a test mail, with or without login and STARTTLS. |
 | `assembly.xml` | How the extension zip is laid out. |
 | `oie.json` | The manifest for the OIE Community Store catalog. |
-| `.github/` | The catalog and Jira workflows and their scripts. |
+| `.github/` | The build, catalog and Jira workflows, their scripts, and the Dependabot settings. |
 
 `...` is `com/mirth/connect/connectors`.
 
@@ -45,7 +45,7 @@ This guide is for people who build, change or release the SMTP Receiver. For usi
 
 - **JDK 11 or later.** The engine's own runtime (`<OIE_HOME>/jre`) includes `javac` and `keytool` and works as `JAVA_HOME`. The tests run `keytool` from `java.home` to create a test certificate.
 - **Maven 3.9** or later.
-- **The OIE engine jars** in your local Maven repository, version `oie.version` from `pom.xml` (now 4.6.0). They are not in Maven Central; install them from an OIE installation:
+- **The OIE engine jars** in your local Maven repository, version `oie.version` from `pom.xml` (now 4.6.0). They are not in Maven Central. `bash .github/scripts/install-oie-jars.sh 4.6.0` downloads the engine's release from GitHub (checked against its SHA-256) and installs them, as the build workflow does; or install them from an OIE installation:
 
 ```bash
 OIE_HOME="/opt/openintegrationengine"   # or "C:/Program Files/OpenIntegrationEngine"
@@ -81,7 +81,14 @@ mvn clean package -Dsign.keystore=/path/to/codesign.p12 -Dsign.storepass=...
 
 or with `sign.skip=false`, `sign.keystore` and `sign.storepass` in a profile of `~/.m2/settings.xml`. The alias is `x-connections` (`-Dsign.alias` to change it). The build verifies the signatures and fails if one is missing. Check a zip by hand with `jarsigner -verify -certs smtpreceiver-client.jar`.
 
-There is no build workflow, so build the release zip on a machine that has the key, and check it with `jarsigner` before you publish it. The keystore itself is never committed.
+The build workflow signs the release zip (see [Releasing](#releasing)) with two secrets, best kept in the repository's `release` environment:
+
+| Secret | Value |
+| --- | --- |
+| `SIGNING_KEYSTORE_BASE64` | The PKCS12 keystore, base64-encoded (`base64 -w0 codesign.p12`). |
+| `SIGNING_STOREPASS` | Its password. Maven reads it from the environment variable `SIGN_STOREPASS`, so it never appears on a command line. |
+
+Without them the release job fails, so a release never gets an unsigned zip. The keystore itself is never committed.
 
 ### What is in the zip
 
@@ -280,36 +287,35 @@ For TLS, make a test keystore with `keytool -genkeypair … -storetype PKCS12`; 
 
 ## GitHub workflows
 
-There is no build workflow in this repository; build and test locally before you push.
-
 | Workflow | Does |
 | --- | --- |
-| `catalog-pr.yml` | On a published release, files a pull request to the [OIE Community Store catalog](https://github.com/gibson9583/oie-community-catalog) from the fork `<owner>/oie-community-catalog`, using `oie.json` at the tag. Needs the secret `CATALOG_TOKEN` (a classic PAT with `public_repo`); skipped without it. |
+| `build.yml` | On every push to `main` and every pull request: builds and runs the tests against OIE 4.6.0 (Java 17) and 4.7.0 (Java 17 and 21), checks that the version is the same in all four files and that the zip's `lib/` matches `source.xml`, and keeps the zip as a workflow artifact. The engine jars come from the engine's GitHub release (`install-oie-jars.sh`) and are cached. On a **published release** it also builds the signed zip against `OIE_VERSION`, attaches it and its `.sha256` to the release, adds the SHA-256 to the notes, and then runs `catalog-pr.yml`. A release that already has the zip is left alone. |
+| `catalog-pr.yml` | Called by `build.yml` once the zip is on a published release (not for prereleases); files a pull request to the [OIE Community Store catalog](https://github.com/gibson9583/oie-community-catalog) from the fork `<owner>/oie-community-catalog`, using `oie.json` at the tag. Needs the secret `CATALOG_TOKEN` (a classic PAT with `public_repo`); skipped without it. |
 | `jira-issue.yml` | Creates a Jira issue for every new GitHub issue and comments its key. Needs the variables `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_PROJECT_KEY` and the secret `JIRA_API_TOKEN`. |
+
+Dependabot (`.github/dependabot.yml`) proposes weekly updates of the mail and test libraries, the Maven plugins and the actions. The engine jars and the libraries the engine provides are left out. **A mail library update fails the build until you update its `library` path in `source.xml`** on the same branch.
 
 `main` is protected against force pushes and deletion (ruleset *Protect main*).
 
 ## Releasing
 
 1. **Branch and pull request.** Reference the issue (`Closes #n`).
-2. **Version.** Set the new version in all four places; nothing checks this automatically, so compare them:
+2. **Version.** Set the new version in all four places; the build workflow fails when they differ (`.github/scripts/check-versions.sh`):
    - `pom.xml` (`<version>`)
    - `src/main/resources/source.xml` (`<pluginVersion>`)
    - `oie.json` (`"version"`)
    - `webadmin/plugin.json` (`"version"`)
 3. **Engine versions.** `<mirthVersion>` in `source.xml` lists every OIE version the extension may load on (now `4.6.0,4.7.0`). OIE only loads an extension whose list contains its **exact** version, so a new OIE release needs a new connector release.
-4. **Build and test** with `mvn clean package`, and try the zip in OIE.
+4. **Build and test.** The pull request's build must be green; try its zip (an artifact of the workflow run) in OIE.
 5. **Merge** the pull request.
-6. **Release** on GitHub with the zip and its SHA-256 in the notes:
+6. **Release.** Publish a GitHub release with the tag `v<version>` on `main` and notes that say what changed for the user and how to upgrade (replace the extension and restart; channel settings are kept):
 
    ```bash
-   sha256sum target/smtp-receiver-connector-2.0.3.zip
-   gh release create v2.0.3 target/smtp-receiver-connector-2.0.3.zip --target main \
-     --title "2.0.3: …" --notes-file notes.md
+   gh release create v2.0.4 --target main --title "2.0.4: …" --notes-file notes.md
    ```
 
-   Release notes say what changed for the user, how to upgrade (replace the extension and restart; channel settings are kept), and the SHA-256.
-7. **Catalog.** Publishing the release runs `catalog-pr.yml`. Check its pull request, and close earlier ones of this connector that are still open.
+   Attach nothing: the build workflow builds and signs the zip, attaches it with its `.sha256` and adds the SHA-256 to the notes. The tag must match the version in the four files, or the build fails before anything is attached. If a run fails, fix the cause and re-run it from the Actions tab.
+7. **Catalog.** Once the zip is attached, the build workflow runs `catalog-pr.yml`. Check its pull request, and close earlier ones of this connector that are still open.
 8. **Jira.** Closing a GitHub issue does not close its Jira issue: set it to *Done* yourself.
 9. **Documentation.** Update the README when settings, formats, replies or the source map change.
 

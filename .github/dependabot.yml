@@ -1,0 +1,39 @@
+# Weekly dependency updates. Every update runs the build workflow, whose tests decide.
+#
+# The mail libraries go into lib/ of the zip with their versions in the file name, and source.xml
+# lists those file names. A pull request that bumps one fails at "Check lib/ against source.xml"
+# until the matching <library> path in src/main/resources/source.xml is updated on its branch.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # The engine jars are installed from an OIE release, not from a Maven repository; the engine
+      # version follows the OIE releases by hand (oie.version, mirthVersion in source.xml).
+      - dependency-name: "com.mirth.connect:*"
+      # Provided by the engine at runtime: the version must match what the engine ships, not the newest.
+      - dependency-name: "org.apache.logging.log4j:*"
+      - dependency-name: "org.apache.commons:commons-lang3"
+      - dependency-name: "com.miglayout:*"
+    groups:
+      mail:
+        patterns:
+          - "jakarta.mail:*"
+          - "org.eclipse.angus:*"
+      test:
+        patterns:
+          - "junit:*"
+          - "com.google.code.gson:*"
+      maven-plugins:
+        patterns:
+          - "org.apache.maven.plugins:*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
