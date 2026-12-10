@@ -57,6 +57,8 @@ class SmtpSession implements Runnable {
 
     private String mailFrom;
     private final List<String> recipients = new ArrayList<String>();
+    /** A recipient of the current transaction was refused because it is not on the accepted list. */
+    private boolean recipientRefused;
 
     private final String remote;
 
@@ -404,6 +406,7 @@ class SmtpSession implements Runnable {
 
         mailFrom = m.group(1).trim();
         recipients.clear();
+        recipientRefused = false;
         reply(250, "2.1.0", "Sender ok");
     }
 
@@ -430,6 +433,12 @@ class SmtpSession implements Runnable {
             reply(501, "5.1.3", "Bad recipient address syntax");
             return;
         }
+        if (!config.acceptsRecipient(address)) {
+            recipientRefused = true;
+            events.info("Refused recipient <" + address + "> from " + remote + ": not on the list of accepted recipients");
+            reply(550, "5.1.1", "Recipient not accepted here");
+            return;
+        }
         if (recipients.size() >= config.maxRecipients) {
             reply(452, "4.5.3", "Too many recipients");
             return;
@@ -443,6 +452,12 @@ class SmtpSession implements Runnable {
         if (mailFrom == null) {
             errors++;
             reply(503, "5.5.1", "Need MAIL before DATA");
+            return;
+        }
+        if (recipients.isEmpty() && recipientRefused) {
+            // RFC 5321 3.3: all recipients were refused.
+            errors++;
+            reply(554, "5.5.1", "No valid recipients");
             return;
         }
         if (recipients.isEmpty()) {
@@ -520,6 +535,7 @@ class SmtpSession implements Runnable {
     private void resetTransaction() {
         mailFrom = null;
         recipients.clear();
+        recipientRefused = false;
     }
 
     // ---- I/O

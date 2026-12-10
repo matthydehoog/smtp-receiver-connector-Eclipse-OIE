@@ -6,7 +6,10 @@
 
 package com.mirth.connect.connectors.smtpreceiver.shared;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.apache.commons.lang3.builder.EqualsBuilder;
@@ -44,6 +47,7 @@ public class SmtpReceiverProperties extends ConnectorProperties implements Liste
     private String hostname;
     private boolean requireAuthentication;
     private String users;
+    private String acceptedRecipients;
 
     private String tlsMode;
     private String keystorePath;
@@ -68,6 +72,7 @@ public class SmtpReceiverProperties extends ConnectorProperties implements Liste
         hostname = "";
         requireAuthentication = true;
         users = "";
+        acceptedRecipients = "";
 
         tlsMode = TLS_NONE;
         keystorePath = "";
@@ -161,6 +166,40 @@ public class SmtpReceiverProperties extends ConnectorProperties implements Liste
             }
             // Spaces around the username and the password come from typing, not from the password.
             result.put(trimmed.substring(0, colon).trim(), trimmed.substring(colon + 1).trim());
+        }
+        return result;
+    }
+
+    /** Addresses (intake@example.org) and domains (@example.org), one per line. Empty means every recipient is accepted. */
+    public String getAcceptedRecipients() {
+        return acceptedRecipients == null ? "" : acceptedRecipients;
+    }
+
+    public void setAcceptedRecipients(String acceptedRecipients) {
+        this.acceptedRecipients = acceptedRecipients;
+    }
+
+    /**
+     * Parses the accepted recipients, in lower case. Blank lines and lines starting with # are skipped. An entry
+     * that starts with @ is a domain; any other entry is a whole address.
+     *
+     * @throws IllegalArgumentException for a line that is neither an address nor @domain
+     */
+    public List<String> parseAcceptedRecipients() {
+        List<String> result = new ArrayList<String>();
+        int lineNumber = 0;
+        for (String line : getAcceptedRecipients().split("\\r?\\n")) {
+            lineNumber++;
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                continue;
+            }
+            int at = trimmed.lastIndexOf('@');
+            boolean valid = at >= 0 && at < trimmed.length() - 1 && !trimmed.matches(".*[\\s<>].*") && trimmed.indexOf('@') == at;
+            if (!valid) {
+                throw new IllegalArgumentException("Accepted recipients, line " + lineNumber + ": expected an address (name@example.org) or a domain (@example.org)");
+            }
+            result.add(trimmed.toLowerCase(Locale.ROOT));
         }
         return result;
     }
@@ -305,6 +344,7 @@ public class SmtpReceiverProperties extends ConnectorProperties implements Liste
         purgedProperties.put("includeAttachmentContent", isIncludeAttachmentContent());
         purgedProperties.put("maxMessageSize", getMaxMessageSize());
         purgedProperties.put("maxConnections", getMaxConnections());
+
         return purgedProperties;
     }
 }

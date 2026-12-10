@@ -706,6 +706,83 @@ public class SmtpServerTest {
         assertEquals(2, received.get(0).recipients.size());
     }
 
+    // ---- accepted recipients
+
+    @Test
+    public void onlyAcceptedRecipientsReachTheChannel() throws Exception {
+        // The "done when" of issue 4: @example.org on the list, a mail to a@example.org and b@other.org.
+        config.acceptedRecipients = java.util.Arrays.asList("@example.org");
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            raw.cmd("EHLO c");
+            expect("250", raw.cmd("MAIL FROM:<s@x.nl>"));
+            expect("250 2.1.5", raw.cmd("RCPT TO:<a@example.org>"));
+            expect("550 5.1.1", raw.cmd("RCPT TO:<b@other.org>"));
+            expect("354", raw.cmd("DATA"));
+            raw.send("Subject: hi\r\n\r\nx\r\n.\r\n");
+            expect("250", raw.reply());
+        }
+        assertEquals(1, received.size());
+        assertEquals(Collections.singletonList("a@example.org"), received.get(0).recipients);
+    }
+
+    @Test
+    public void aMailWithoutAnAcceptedRecipientNeverReachesTheChannel() throws Exception {
+        config.acceptedRecipients = java.util.Arrays.asList("intake@example.org");
+        int port = start();
+        try (Raw raw = new Raw(port)) {
+            expect("220", raw.reply());
+            raw.cmd("EHLO c");
+            raw.cmd("MAIL FROM:<s@x.nl>");
+            expect("550 5.1.1", raw.cmd("RCPT TO:<other@example.org>"));
+            expect("554 5.5.1", raw.cmd("DATA"));
+
+            // The connection stays usable, and the next transaction starts clean.
+            raw.cmd("RSET");
+            raw.cmd("MAIL FROM:<s@x.nl>");
+            expect("503", raw.cmd("DATA"));
+            expect("250", raw.cmd("RCPT TO:<Intake@Example.ORG>"));
+            expect("354", raw.cmd("DATA"));
+            raw.send("x\r\n.\r\n");
+            expect("250", raw.reply());
+        }
+        assertEquals(1, received.size());
+        assertEquals(Collections.singletonList("Intake@Example.ORG"), received.get(0).recipients);
+    }
+
+    @Test
+    public void aRealClientGetsTheRefusalAndTheOthersAreDelivered() throws Exception {
+        config.acceptedRecipients = java.util.Arrays.asList("@example.org");
+        int port = start();
+        Properties p = new Properties();
+        p.put("mail.smtp.sendpartial", "true");
+        try {
+            send(port, mail(session(port, p), "s@x.nl", "Partial", "x", "a@example.org", "b@other.org"));
+            fail("expected a SendFailedException for b@other.org");
+        } catch (jakarta.mail.SendFailedException e) {
+            assertEquals(1, e.getInvalidAddresses().length);
+            assertEquals("b@other.org", e.getInvalidAddresses()[0].toString());
+        }
+        assertEquals(1, received.size());
+        assertEquals(Collections.singletonList("a@example.org"), received.get(0).recipients);
+    }
+
+    @Test
+    public void anEmptyListAcceptsEveryoneAndADomainDoesNotCoverSubdomains() {
+        SmtpConfig c = new SmtpConfig();
+        assertTrue(c.acceptsRecipient("anyone@anywhere.test"));
+
+        c.acceptedRecipients = java.util.Arrays.asList("@example.org", "intake@other.org");
+        assertTrue(c.acceptsRecipient("a@example.org"));
+        assertTrue(c.acceptsRecipient("A@EXAMPLE.ORG"));
+        assertTrue(c.acceptsRecipient("Intake@Other.org"));
+        assertFalse(c.acceptsRecipient("a@sub.example.org"));
+        assertFalse(c.acceptsRecipient("a@example.org.evil.test"));
+        assertFalse(c.acceptsRecipient("someone@other.org"));
+        assertFalse(c.acceptsRecipient("postmaster"));
+    }
+
     @Test
     public void connectionsBeyondTheMaximumAreTurnedAway() throws Exception {
         config.maxConnections = 1;

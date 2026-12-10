@@ -136,7 +136,7 @@ That split is what makes the protocol testable on its own, with real clients and
 
 | Engine call | What `SmtpReceiver` does |
 | --- | --- |
-| `onDeploy` | Reads the settings into an `SmtpConfig`: replaces templates such as `${smtpPort}` in address and port, checks every number against its range, parses the users, builds the `SSLContext` when TLS is on, checks the character set. Any problem throws a `ConnectorTaskException` with a clear message, so the channel does not deploy. |
+| `onDeploy` | Reads the settings into an `SmtpConfig`: replaces templates such as `${smtpPort}` in address and port, checks every number against its range, parses the users and the accepted recipients, builds the `SSLContext` when TLS is on, checks the character set. Any problem throws a `ConnectorTaskException` with a clear message, so the channel does not deploy. |
 | `onStart` | Creates the `SmtpServer` and binds the port. A `BindException` is retried up to 10 times, 500 ms apart, because a channel that restarts quickly may find its port still held for a moment. Reports *Listening on address:port (TLS mode)* to the dashboard's connection log. |
 | `onStop` | `server.stop(5000)`: stops accepting, tells waiting clients `421`, lets a mail that is being processed finish for up to 5 seconds, then closes the rest. Reports *Stopped listening on port …*. |
 | `onHalt` | `server.halt()`: closes everything at once. |
@@ -161,7 +161,7 @@ That split is what makes the protocol testable on its own, with real clients and
 3. `STARTTLS` upgrades the socket. Anything the client sent behind it in the same packet is refused, because it would otherwise be read as if it came over TLS (CVE-2011-0411).
 4. `AUTH`: PLAIN (inline or in a second step) or LOGIN (user and password asked for). Not allowed during a mail transaction. Three wrong logins close the connection. A wrong password and an unknown user get the same answer, so user names cannot be guessed.
 5. `MAIL FROM`: with login required, only after a login. The `SIZE` parameter is checked against the maximum right away. Addresses with and without angle brackets are accepted; case is kept; `<>` (a bounce) is an empty sender.
-6. `RCPT TO`: any address (this is a receiver, not a relay), up to *Max recipients*.
+6. `RCPT TO`: any address (this is a receiver, not a relay), up to *Max recipients*. When *Accepted recipients* is filled in, an address that matches no entry (`SmtpConfig.acceptsRecipient`: whole address or `@domain`, case ignored, no subdomains) gets `550 5.1.1`; the other recipients of the mail are kept. When every recipient was refused, `DATA` gets `554 5.5.1` and nothing reaches the channel.
 7. `DATA`: `354`, then lines until `.` on its own line. Dot-unstuffing restores lines that started with a dot; lone LF line endings are accepted and stored as CRLF; 8-bit data is kept as bytes. Beyond the maximum size the rest is read and thrown away, and the client gets `552`; the connection stays usable.
 8. The complete message goes to the `Handler`; its `SmtpReply` is what the client gets. Line breaks are removed from reply texts, so a channel cannot break the protocol.
 9. The envelope is reset after every message; one connection can send many.
@@ -228,6 +228,8 @@ Channels are stored with XStream, which **does not run constructors**: a field a
 
 Numbers (size, connections, recipients, timeout) are stored as strings, as the engine's own connectors do, and checked in `onDeploy`.
 
+`parseAcceptedRecipients()` turns the *Accepted recipients* text into lower-case entries: one address or `@domain` per line, `#` starts a comment; a line with whitespace, angle brackets, no `@`, nothing after the `@` or two `@` is refused. The web administrator mirrors it in `parseAcceptedRecipients` in `plugin.js`.
+
 `parseUsers()` turns the *Users* text into a map: one `username:password` per line, `#` starts a comment, spaces around both are trimmed, the password may contain colons, an empty password is allowed but an empty user name is not.
 
 `getPurgedProperties()` (used for the engine's usage statistics) must never contain secrets: users, passwords and the keystore path stay out; a test checks this.
@@ -269,9 +271,9 @@ There are 87 tests (JUnit 4). They need no engine and no network beyond `localho
 
 | Test | Covers |
 | --- | --- |
-| `SmtpServerTest` (56) | The SMTP server with Jakarta Mail as a real client and with raw sockets: delivery, several messages per connection, dots, empty lines, 8-bit data, LF line endings, handler replies and exceptions, AUTH PLAIN and LOGIN (including failures, the three-strikes rule, colons and non-ASCII in passwords), EHLO capabilities, size limits (also for one enormous line and the `SIZE` parameter), recipients, connection limit, timeout, error count, line length, command order and syntax, pipelining, STARTTLS (including commands behind it), implicit TLS, stop, halt, restart, port 0, port in use, and a mail with an attachment as JSON and XML |
+| `SmtpServerTest` (60) | The SMTP server with Jakarta Mail as a real client and with raw sockets: delivery, several messages per connection, dots, empty lines, 8-bit data, LF line endings, handler replies and exceptions, AUTH PLAIN and LOGIN (including failures, the three-strikes rule, colons and non-ASCII in passwords), EHLO capabilities, size limits (also for one enormous line and the `SIZE` parameter), recipients (limit and accepted recipients), connection limit, timeout, error count, line length, command order and syntax, pipelining, STARTTLS (including commands behind it), implicit TLS, stop, halt, restart, port 0, port in use, and a mail with an attachment as JSON and XML |
 | `SmtpMessageFormatterTest` (23) | Plain text, JSON and XML: envelope, headers in order, multipart, attachments with and without content, HTML-only mails, inline images, encoded file names, attached mails, bad addresses, mails without headers, escaping, character sets |
-| `SmtpReceiverPropertiesTest` (8) | Defaults, parsing users, fallbacks for saved channels and unknown values, purged properties without secrets |
+| `SmtpReceiverPropertiesTest` (9) | Defaults, parsing users and accepted recipients, fallbacks for saved channels and unknown values, purged properties without secrets |
 
 Tests that need a port use port 0, so they run in parallel with anything else. When you change the protocol, add a test in `SmtpServerTest` with a raw socket if Jakarta Mail would hide the detail.
 

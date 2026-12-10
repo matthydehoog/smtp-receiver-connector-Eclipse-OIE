@@ -56,6 +56,23 @@ export function parseUsers(text) {
   return { users, errors };
 }
 
+// Mirrors SmtpReceiverProperties.parseAcceptedRecipients: name@example.org or @example.org, one per line.
+export function parseAcceptedRecipients(text) {
+  const entries = [];
+  const errors = [];
+  String(text ?? "").split(/\r?\n/).forEach((line, i) => {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) return;
+    const at = trimmed.lastIndexOf("@");
+    if (at < 0 || at === trimmed.length - 1 || trimmed.indexOf("@") !== at || /[\s<>]/.test(trimmed)) {
+      errors.push(`line ${i + 1}`);
+      return;
+    }
+    entries.push(trimmed.toLowerCase());
+  });
+  return { entries, errors };
+}
+
 function smtpAddress(p) {
   const listener = p.listenerConnectorProperties || {};
   const rawHost = String(listener.host ?? "").trim();
@@ -75,6 +92,7 @@ export function createSmtpReceiver(platform) {
         hostname: "",
         requireAuthentication: true,
         users: "",
+        acceptedRecipients: "",
         tlsMode: "NONE",
         keystorePath: "",
         keystorePassword: "",
@@ -117,6 +135,13 @@ export function createSmtpReceiver(platform) {
             type: "textarea",
             rows: 4,
             tooltip: "One username:password per line. Lines starting with # are ignored. The password may contain colons."
+          },
+          {
+            key: "acceptedRecipients",
+            label: "Accepted Recipients",
+            type: "textarea",
+            rows: 4,
+            tooltip: "Addresses (intake@example.org) and domains (@example.org), one per line. Lines starting with # are ignored. Mail for any other recipient is refused with 550. Empty: every recipient is accepted."
           },
           {
             key: "tlsMode",
@@ -188,6 +213,11 @@ export function createSmtpReceiver(platform) {
         errors.push({ key: "users", label: `Users (${badLines.join(", ")}: expected username:password)` });
       } else if (asBool(properties.requireAuthentication) && users.length === 0) {
         errors.push({ key: "users", label: "Users (at least one is needed when a login is required)" });
+      }
+
+      const { errors: badRecipients } = parseAcceptedRecipients(properties.acceptedRecipients);
+      if (badRecipients.length > 0) {
+        errors.push({ key: "acceptedRecipients", label: `Accepted Recipients (${badRecipients.join(", ")}: expected name@example.org or @example.org)` });
       }
       return errors;
     }
