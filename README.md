@@ -1,6 +1,6 @@
 # SMTP Receiver for Eclipse OIE
 
-A **source connector type** for [Eclipse Open Integration Engine](https://openintegrationengine.org/) (tested against **4.6.0**) that runs an **SMTP server** in a channel. Mail that is sent to it is handed to the channel as plain text (the mail as it was sent), or as JSON or XML with the mail taken apart: subject, sender, recipients, text, HTML and attachments. Choose "SMTP Receiver" as the Source of a channel in the Swing client or the web administrator.
+A **source connector type** for [Eclipse Open Integration Engine](https://openintegrationengine.org/) (tested against **4.6.0** and **4.7.0**) that runs an **SMTP server** in a channel. Mail that is sent to it is handed to the channel as plain text (the mail as it was sent), or as JSON or XML with the mail taken apart: subject, sender, recipients, text, HTML and attachments. Choose "SMTP Receiver" as the Source of a channel in the Swing client or the web administrator.
 
 > Community extension. It is not part of, or endorsed by, the Eclipse OIE project.
 
@@ -38,7 +38,7 @@ Since 2.0.3 the plugin's jars are signed with the X Connections code-signing cer
   Error verifying entry "META-INF/MANIFEST.MF" in JAR file smtpreceiver-client.jar
   ```
 
-  To use MCAL anyway, add this line to `launcher.vmoptions` in the MCAL folder (by default `C:Program FilesMirth Connect Administrator Launcher`; editing it needs administrator rights), then restart MCAL:
+  To use MCAL anyway, add this line to `launcher.vmoptions` in the MCAL folder (by default `C:\Program Files\Mirth Connect Administrator Launcher`; editing it needs administrator rights), then restart MCAL:
 
   ```
   -Dallow-self-signed
